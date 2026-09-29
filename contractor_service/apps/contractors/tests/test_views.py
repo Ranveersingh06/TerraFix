@@ -1,0 +1,53 @@
+import pytest
+from rest_framework.test import APIClient
+from apps.contractors.models import Contractor
+
+
+@pytest.fixture
+def created_contractor(contractor_data):
+    return Contractor.objects.create(**contractor_data)
+
+
+@pytest.mark.django_db
+def test_get_contractors_list_returns_200(auth_client):
+    response = auth_client.get("/api/v1/contractors/")
+    assert response.status_code == 200
+
+
+@pytest.mark.django_db
+def test_post_creates_contractor_returns_201(auth_client, contractor_data):
+    response = auth_client.post(
+        "/api/v1/contractors/",
+        data=contractor_data,
+        format="json"
+    )
+    assert response.status_code == 201
+    assert response.data["name"] == contractor_data["name"]
+    assert response.data["email"] == contractor_data["email"]
+
+
+@pytest.mark.django_db
+def test_post_invalid_data_returns_400(auth_client, contractor_data):
+    contractor_data["email"] = "notanemail"
+    response = auth_client.post(
+        "/api/v1/contractors/",
+        data=contractor_data,
+        format="json"
+    )
+    assert response.status_code == 400
+    assert "email" in response.data
+
+
+@pytest.mark.django_db
+def test_unauthenticated_request_returns_401():
+    client = APIClient()
+    response = client.get("/api/v1/contractors/")
+    assert response.status_code == 401
+
+
+@pytest.mark.django_db
+def test_get_single_contractor_returns_200(auth_client, created_contractor):
+    response = auth_client.get(f"/api/v1/contractors/{created_contractor.pk}/")
+    assert response.status_code == 200
+    assert response.data["name"] == created_contractor.name
+    assert response.data["email"] == created_contractor.email

@@ -1,0 +1,8 @@
+django
+djangorestframework
+djangorestframework-simplejwt
+python-decouple
+PyMySQL
+mysqlclient
+boto3
+Pillow
