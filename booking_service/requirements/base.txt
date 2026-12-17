@@ -1,0 +1,9 @@
+django==5.1
+djangorestframework
+djangorestframework-simplejwt
+python-decouple
+PyMySQL
+mysqlclient
+boto3
+Pillow
+httpx

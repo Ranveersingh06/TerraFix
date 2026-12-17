@@ -18,6 +18,14 @@ def test_invalid_email_is_rejected(contractor_data):
 
 
 @pytest.mark.django_db
+def test_non_digit_phone_is_rejected(contractor_data):
+    contractor_data["phone"] = "123-abc"
+    serializer = ContractorSerializer(data=contractor_data)
+    assert not serializer.is_valid()
+    assert "phone" in serializer.errors
+
+
+@pytest.mark.django_db
 def test_missing_required_field_is_rejected(contractor_data):
     contractor_data.pop("name")
     serializer = ContractorSerializer(data=contractor_data)
