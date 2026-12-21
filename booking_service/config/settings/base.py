@@ -97,3 +97,7 @@ STATIC_URL = '/static/'
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 CONTRACTOR_SERVICE_URL = config('CONTRACTOR_SERVICE_URL', default='http://localhost:8001')
+INTERNAL_SERVICE_TOKEN = config(
+    'INTERNAL_SERVICE_TOKEN',
+    default='dev-internal-service-token',
+)

@@ -95,3 +95,8 @@ USE_TZ = True
 STATIC_URL = '/static/'
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
+
+INTERNAL_SERVICE_TOKEN = config(
+    'INTERNAL_SERVICE_TOKEN',
+    default='dev-internal-service-token',
+)

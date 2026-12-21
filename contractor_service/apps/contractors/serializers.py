@@ -34,4 +34,8 @@ class ContractorWriteSerializer(serializers.ModelSerializer):
         return value
 
 
+class ContractorAvailabilitySerializer(serializers.Serializer):
+    is_available = serializers.BooleanField()
+
+
 ContractorSerializer = ContractorWriteSerializer
