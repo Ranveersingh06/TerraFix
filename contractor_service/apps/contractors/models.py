@@ -50,3 +50,51 @@ class Contractor(models.Model):
     class Meta:
         db_table = "contractors"
         ordering = ["-created_at"]
+
+
+class ContractorDocument(models.Model):
+    class DocumentType(models.TextChoices):
+        LICENSE = "LICENSE", "License"
+        INSURANCE = "INSURANCE", "Insurance"
+        CERTIFICATION = "CERTIFICATION", "Certification"
+
+    contractor = models.ForeignKey(
+        Contractor,
+        on_delete=models.CASCADE,
+        related_name="documents",
+    )
+    document_type = models.CharField(
+        max_length=30,
+        choices=DocumentType.choices,
+        blank=False,
+    )
+    file_url = models.URLField(max_length=500, blank=False)
+    s3_key = models.CharField(max_length=255, blank=False)
+    is_verified = models.BooleanField(default=False)
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.contractor.name} - {self.document_type}"
+
+    class Meta:
+        db_table = "contractor_documents"
+        ordering = ["-uploaded_at"]
+
+
+class ContractorPhoto(models.Model):
+    contractor = models.ForeignKey(
+        Contractor,
+        on_delete=models.CASCADE,
+        related_name="photos",
+    )
+    caption = models.CharField(max_length=200, blank=True, default="")
+    file_url = models.URLField(max_length=500, blank=False)
+    s3_key = models.CharField(max_length=255, blank=False)
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.contractor.name} photo ({self.pk})"
+
+    class Meta:
+        db_table = "contractor_photos"
+        ordering = ["-uploaded_at"]

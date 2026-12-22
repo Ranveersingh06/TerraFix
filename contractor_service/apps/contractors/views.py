@@ -2,17 +2,23 @@ from django.shortcuts import render
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.exceptions import NotFound
+from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 
-from apps.contractors.models import Contractor
+from apps.contractors.models import Contractor, ContractorDocument, ContractorPhoto
 from apps.contractors import services
 from apps.contractors.permissions import HasServiceTokenOrIsAuthenticated
 from apps.contractors.serializers import (
     ContractorAvailabilitySerializer,
+    ContractorDocumentReadSerializer,
+    ContractorDocumentUploadSerializer,
+    ContractorPhotoReadSerializer,
+    ContractorPhotoUploadSerializer,
     ContractorReadSerializer,
     ContractorWriteSerializer
 )
+from apps.contractors.storage import S3UploadError, S3ValidationError, upload_file_to_s3
 
 
 class ContractorViewSet(viewsets.ModelViewSet):
@@ -24,6 +30,10 @@ class ContractorViewSet(viewsets.ModelViewSet):
             return ContractorReadSerializer
         if self.action == 'availability':
             return ContractorAvailabilitySerializer
+        if self.action == 'documents':
+            return ContractorDocumentUploadSerializer
+        if self.action == 'photos':
+            return ContractorPhotoUploadSerializer
         return ContractorWriteSerializer
 
     def create(self, request, *args, **kwargs):
@@ -67,5 +77,79 @@ class ContractorViewSet(viewsets.ModelViewSet):
         except Contractor.DoesNotExist as exc:
             raise NotFound('Contractor not found.') from exc
         return Response(ContractorReadSerializer(contractor).data)
+
+    def _handle_s3_upload(self, contractor_id, file_obj, folder, create_record):
+        try:
+            contractor = services.get_contractor_by_id(contractor_id)
+        except Contractor.DoesNotExist as exc:
+            raise NotFound('Contractor not found.') from exc
+
+        try:
+            s3_key, file_url = upload_file_to_s3(
+                file_obj, folder=folder, contractor_id=contractor.pk
+            )
+        except S3ValidationError as exc:
+            return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        except S3UploadError as exc:
+            return Response({'detail': str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+
+        record = create_record(contractor, s3_key, file_url)
+        return record
+
+    @action(
+        detail=True,
+        methods=['post'],
+        parser_classes=[MultiPartParser, FormParser],
+    )
+    def documents(self, request, pk=None):
+        """Upload a contractor verification document to S3 and record its metadata."""
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        result = self._handle_s3_upload(
+            pk,
+            serializer.validated_data['file'],
+            'documents',
+            lambda contractor, s3_key, file_url: ContractorDocument.objects.create(
+                contractor=contractor,
+                document_type=serializer.validated_data['document_type'],
+                s3_key=s3_key,
+                file_url=file_url,
+            ),
+        )
+        if isinstance(result, Response):
+            return result
+        return Response(
+            ContractorDocumentReadSerializer(result).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+    @action(
+        detail=True,
+        methods=['post'],
+        parser_classes=[MultiPartParser, FormParser],
+    )
+    def photos(self, request, pk=None):
+        """Upload a contractor work photo to S3 and record its metadata."""
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        result = self._handle_s3_upload(
+            pk,
+            serializer.validated_data['file'],
+            'photos',
+            lambda contractor, s3_key, file_url: ContractorPhoto.objects.create(
+                contractor=contractor,
+                caption=serializer.validated_data.get('caption', ''),
+                s3_key=s3_key,
+                file_url=file_url,
+            ),
+        )
+        if isinstance(result, Response):
+            return result
+        return Response(
+            ContractorPhotoReadSerializer(result).data,
+            status=status.HTTP_201_CREATED,
+        )
 
 # Create your views here.

@@ -1,5 +1,5 @@
 from rest_framework import serializers
-from apps.contractors.models import Contractor
+from apps.contractors.models import Contractor, ContractorDocument, ContractorPhoto
 
 
 class ContractorReadSerializer(serializers.ModelSerializer):
@@ -36,6 +36,30 @@ class ContractorWriteSerializer(serializers.ModelSerializer):
 
 class ContractorAvailabilitySerializer(serializers.Serializer):
     is_available = serializers.BooleanField()
+
+
+class ContractorDocumentUploadSerializer(serializers.Serializer):
+    document_type = serializers.ChoiceField(choices=ContractorDocument.DocumentType.choices)
+    file = serializers.FileField()
+
+
+class ContractorDocumentReadSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ContractorDocument
+        fields = ["id", "contractor", "document_type", "file_url", "s3_key", "is_verified", "uploaded_at"]
+        read_only_fields = fields
+
+
+class ContractorPhotoUploadSerializer(serializers.Serializer):
+    caption = serializers.CharField(max_length=200, required=False, allow_blank=True, default="")
+    file = serializers.FileField()
+
+
+class ContractorPhotoReadSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ContractorPhoto
+        fields = ["id", "contractor", "caption", "file_url", "s3_key", "uploaded_at"]
+        read_only_fields = fields
 
 
 ContractorSerializer = ContractorWriteSerializer

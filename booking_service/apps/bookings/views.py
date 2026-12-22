@@ -6,6 +6,7 @@ from rest_framework.response import Response
 
 from apps.bookings import services
 from apps.bookings.exceptions import (
+    ContractorNotAvailableError,
     DuplicateBookingError,
     InvalidStatusTransitionError,
     PropertyOwnershipError,
@@ -132,4 +133,23 @@ class BookingViewSet(
     @action(detail=True, methods=["post"])
     def cancel(self, request, pk=None):
         """Cancel an eligible booking so the slot can be rebooked."""
-        return self._transition_status_response(pk, Booking.BookingStatus.CANCELLED)
+        try:
+            booking = services.cancel_booking(pk)
+        except Booking.DoesNotExist as exc:
+            raise NotFound("Booking not found.") from exc
+        except InvalidStatusTransitionError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(BookingReadSerializer(booking).data, status=status.HTTP_200_OK)
+
+    @action(detail=True, methods=["post"])
+    def assign(self, request, pk=None):
+        """Assign an available contractor to a PENDING booking."""
+        try:
+            booking = services.assign_contractor(pk)
+        except Booking.DoesNotExist as exc:
+            raise NotFound("Booking not found.") from exc
+        except InvalidStatusTransitionError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        except ContractorNotAvailableError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_409_CONFLICT)
+        return Response(BookingReadSerializer(booking).data, status=status.HTTP_200_OK)

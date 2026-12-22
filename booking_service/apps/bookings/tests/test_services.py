@@ -7,6 +7,7 @@ from django.db import IntegrityError
 
 from apps.bookings import services
 from apps.bookings.exceptions import (
+    ContractorNotAvailableError,
     DuplicateBookingError,
     InvalidStatusTransitionError,
     PropertyOwnershipError,
@@ -256,3 +257,105 @@ def test_get_bookings_queries(created_customer, created_property):
 
     with pytest.raises(Booking.DoesNotExist):
         services.get_booking_by_id(99999)
+
+
+@pytest.mark.django_db
+def test_assign_contractor_assigns_top_contractor_and_logs_history(
+    created_customer, created_property
+):
+    class StubClient:
+        def __init__(self):
+            self.calls = []
+
+        def find_available_contractors(self, city, service_type):
+            self.calls.append(("find", city, service_type))
+            return [{"id": 42, "name": "Top Pro"}, {"id": 43, "name": "Backup Pro"}]
+
+        def update_contractor_availability(self, contractor_id, is_available):
+            self.calls.append(("availability", contractor_id, is_available))
+            return {"id": contractor_id, "is_available": is_available}
+
+    booking = services.create_booking(
+        customer=created_customer,
+        prop=created_property,
+        service_type=Booking.ServiceType.LAWN_MOWING,
+        scheduled_date=date.today() + timedelta(days=3),
+    )
+    stub = StubClient()
+
+    assigned = services.assign_contractor(booking.pk, client=stub)
+
+    assert assigned.status == Booking.BookingStatus.ASSIGNED
+    assert assigned.assigned_contractor_id == 42
+    assert stub.calls == [
+        ("find", "Indore", Booking.ServiceType.LAWN_MOWING),
+        ("availability", 42, False),
+    ]
+    assert assigned.status_history.last().to_status == Booking.BookingStatus.ASSIGNED
+
+
+@pytest.mark.django_db
+def test_assign_contractor_raises_when_none_available_and_releases_on_cancel(
+    created_customer, created_property
+):
+    class EmptyClient:
+        def find_available_contractors(self, city, service_type):
+            return []
+
+    booking = services.create_booking(
+        customer=created_customer,
+        prop=created_property,
+        service_type=Booking.ServiceType.LAWN_MOWING,
+        scheduled_date=date.today() + timedelta(days=3),
+    )
+
+    with pytest.raises(ContractorNotAvailableError):
+        services.assign_contractor(booking.pk, client=EmptyClient())
+
+    class ReleaseTrackingClient:
+        def __init__(self):
+            self.released = []
+
+        def find_available_contractors(self, city, service_type):
+            return [{"id": 77}]
+
+        def update_contractor_availability(self, contractor_id, is_available):
+            self.released.append((contractor_id, is_available))
+            return {"id": contractor_id, "is_available": is_available}
+
+    tracker = ReleaseTrackingClient()
+    services.assign_contractor(booking.pk, client=tracker)
+    cancelled = services.cancel_booking(booking.pk, client=tracker)
+
+    assert cancelled.status == Booking.BookingStatus.CANCELLED
+    assert tracker.released == [(77, False), (77, True)]
+
+
+@pytest.mark.django_db
+def test_assign_contractor_compensates_if_booking_save_fails(
+    created_customer, created_property
+):
+    class RollbackClient:
+        def __init__(self):
+            self.calls = []
+
+        def find_available_contractors(self, city, service_type):
+            return [{"id": 55}]
+
+        def update_contractor_availability(self, contractor_id, is_available):
+            self.calls.append((contractor_id, is_available))
+            return {"id": contractor_id, "is_available": is_available}
+
+    booking = services.create_booking(
+        customer=created_customer,
+        prop=created_property,
+        service_type=Booking.ServiceType.LAWN_MOWING,
+        scheduled_date=date.today() + timedelta(days=4),
+    )
+    client = RollbackClient()
+
+    with patch.object(Booking, "save", side_effect=RuntimeError("db failure")):
+        with pytest.raises(RuntimeError):
+            services.assign_contractor(booking.pk, client=client)
+
+    assert client.calls == [(55, False), (55, True)]

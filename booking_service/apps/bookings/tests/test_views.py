@@ -1,9 +1,11 @@
 from datetime import date, timedelta
+from unittest.mock import patch
 
 import pytest
 from rest_framework.test import APIClient
 
 from apps.bookings import services
+from apps.bookings.exceptions import ContractorNotAvailableError
 from apps.bookings.models import Booking, Property
 
 
@@ -177,3 +179,46 @@ def test_customer_booking_history_endpoint(
 
     missing = auth_client.get("/api/v1/customers/99999/bookings/")
     assert missing.status_code == 404
+
+
+@pytest.mark.django_db
+def test_assign_contractor_endpoint_success_and_unavailable(
+    auth_client, created_customer, created_property
+):
+    booking = services.create_booking(
+        customer=created_customer,
+        prop=created_property,
+        service_type=Booking.ServiceType.LAWN_MOWING,
+        scheduled_date=date.today() + timedelta(days=4),
+    )
+
+    with patch("apps.bookings.services.ContractorClient") as mock_client_cls:
+        instance = mock_client_cls.return_value
+        instance.find_available_contractors.return_value = [{"id": 88, "name": "Pro"}]
+        instance.update_contractor_availability.return_value = {
+            "id": 88,
+            "is_available": False,
+        }
+
+        res = auth_client.post(f"/api/v1/bookings/{booking.pk}/assign/")
+        assert res.status_code == 200
+        assert res.data["status"] == Booking.BookingStatus.ASSIGNED
+        assert res.data["assigned_contractor_id"] == 88
+
+    # Second assign attempt on already assigned booking returns 400
+    second_res = auth_client.post(f"/api/v1/bookings/{booking.pk}/assign/")
+    assert second_res.status_code == 400
+
+    # New booking when no contractor is available returns 409
+    booking2 = services.create_booking(
+        customer=created_customer,
+        prop=created_property,
+        service_type=Booking.ServiceType.SNOW_REMOVAL,
+        scheduled_date=date.today() + timedelta(days=5),
+    )
+    with patch("apps.bookings.services.ContractorClient") as mock_client_cls:
+        mock_client_cls.return_value.find_available_contractors.side_effect = (
+            ContractorNotAvailableError("No contractors available.")
+        )
+        no_contractor = auth_client.post(f"/api/v1/bookings/{booking2.pk}/assign/")
+        assert no_contractor.status_code == 409
