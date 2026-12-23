@@ -1,0 +1,89 @@
+services:
+  contractor_db:
+    image: mysql:8.0.39
+    environment:
+      MYSQL_DATABASE: contractor_db
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-rootpassword}
+    ports:
+      - "3307:3306"
+    volumes:
+      - contractor_db_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  booking_db:
+    image: mysql:8.0.39
+    environment:
+      MYSQL_DATABASE: booking_db
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-rootpassword}
+    ports:
+      - "3308:3306"
+    volumes:
+      - booking_db_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  contractor_service:
+    build: ./contractor_service
+    environment:
+      DJANGO_SETTINGS_MODULE: config.settings.local
+      SECRET_KEY: ${SECRET_KEY:-dev-shared-jwt-secret-key-change-me}
+      ALLOWED_HOSTS: localhost,127.0.0.1,contractor_service,api_gateway
+      DB_NAME: contractor_db
+      DB_USER: root
+      DB_PASSWORD: ${MYSQL_ROOT_PASSWORD:-rootpassword}
+      DB_HOST: contractor_db
+      DB_PORT: "3306"
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-dev-internal-service-token}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      AWS_STORAGE_BUCKET_NAME: ${AWS_STORAGE_BUCKET_NAME:-}
+      AWS_S3_REGION_NAME: ${AWS_S3_REGION_NAME:-ap-south-1}
+    expose:
+      - "8001"
+    depends_on:
+      contractor_db:
+        condition: service_healthy
+
+  booking_service:
+    build: ./booking_service
+    environment:
+      DJANGO_SETTINGS_MODULE: config.settings.local
+      SECRET_KEY: ${SECRET_KEY:-dev-shared-jwt-secret-key-change-me}
+      ALLOWED_HOSTS: localhost,127.0.0.1,booking_service,api_gateway
+      DB_NAME: booking_db
+      DB_USER: root
+      DB_PASSWORD: ${MYSQL_ROOT_PASSWORD:-rootpassword}
+      DB_HOST: booking_db
+      DB_PORT: "3306"
+      CONTRACTOR_SERVICE_URL: http://contractor_service:8001
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-dev-internal-service-token}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      AWS_STORAGE_BUCKET_NAME: ${AWS_STORAGE_BUCKET_NAME:-}
+      AWS_S3_REGION_NAME: ${AWS_S3_REGION_NAME:-ap-south-1}
+    expose:
+      - "8002"
+    depends_on:
+      booking_db:
+        condition: service_healthy
+      contractor_service:
+        condition: service_started
+
+  api_gateway:
+    build: ./api_gateway
+    ports:
+      - "8000:8000"
+    depends_on:
+      - contractor_service
+      - booking_service
+
+volumes:
+  contractor_db_data:
+  booking_db_data:

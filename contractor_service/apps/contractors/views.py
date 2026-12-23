@@ -22,8 +22,10 @@ from apps.contractors.storage import S3UploadError, S3ValidationError, upload_fi
 
 
 class ContractorViewSet(viewsets.ModelViewSet):
-    queryset = Contractor.objects.all().order_by('-created_at')
     permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        return services.get_all_contractors()
 
     def get_serializer_class(self):
         if self.action in ['list', 'retrieve', 'available']:
@@ -36,12 +38,27 @@ class ContractorViewSet(viewsets.ModelViewSet):
             return ContractorPhotoUploadSerializer
         return ContractorWriteSerializer
 
+    def retrieve(self, request, pk=None, *args, **kwargs):
+        try:
+            contractor = services.get_contractor_by_id(pk)
+        except Contractor.DoesNotExist as exc:
+            raise NotFound('Contractor not found.') from exc
+        return Response(ContractorReadSerializer(contractor).data)
+
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         contractor = services.create_contractor(serializer.validated_data)
         response_serializer = ContractorReadSerializer(contractor)
         return Response(response_serializer.data, status=status.HTTP_201_CREATED)
+
+    def update(self, request, *args, **kwargs):
+        partial = kwargs.pop('partial', False)
+        instance = self.get_object()
+        serializer = self.get_serializer(instance, data=request.data, partial=partial)
+        serializer.is_valid(raise_exception=True)
+        contractor = serializer.save()
+        return Response(ContractorReadSerializer(contractor).data)
 
     @action(
         detail=False,

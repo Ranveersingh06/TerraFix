@@ -102,7 +102,8 @@ def test_list_and_retrieve_bookings_and_404(
 
     list_res = auth_client.get("/api/v1/bookings/")
     assert list_res.status_code == 200
-    assert len(list_res.data) == 1
+    assert list_res.data["count"] == 1
+    assert len(list_res.data["results"]) == 1
 
     detail_res = auth_client.get(f"/api/v1/bookings/{booking.pk}/")
     assert detail_res.status_code == 200
@@ -222,3 +223,20 @@ def test_assign_contractor_endpoint_success_and_unavailable(
         )
         no_contractor = auth_client.post(f"/api/v1/bookings/{booking2.pk}/assign/")
         assert no_contractor.status_code == 409
+
+
+def test_booking_health_endpoint_and_json_logging():
+    import json
+    import logging
+    from config.logging import JSONFormatter
+
+    res = APIClient().get("/health/")
+    assert res.status_code == 200
+    assert res.json() == {"status": "ok", "service": "booking_service"}
+
+    formatter = JSONFormatter(service_name="booking_service")
+    record = logging.LogRecord("test", logging.INFO, __file__, 1, "hello world", (), None)
+    parsed = json.loads(formatter.format(record))
+    assert parsed["service"] == "booking_service"
+    assert parsed["level"] == "INFO"
+    assert parsed["message"] == "hello world"

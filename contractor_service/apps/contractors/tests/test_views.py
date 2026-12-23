@@ -62,6 +62,8 @@ def test_patch_updates_contractor_returns_200(auth_client, created_contractor):
     )
     assert response.status_code == 200
     assert response.data["city"] == "Bhopal"
+    assert "id" in response.data
+    assert "is_verified" in response.data
     created_contractor.refresh_from_db()
     assert created_contractor.city == "Bhopal"
 
@@ -97,3 +99,20 @@ def test_delete_contractor_returns_204(auth_client, created_contractor):
 def test_get_nonexistent_contractor_returns_404(auth_client):
     response = auth_client.get("/api/v1/contractors/99999/")
     assert response.status_code == 404
+
+
+def test_contractor_health_endpoint_and_json_logging():
+    import json
+    import logging
+    from config.logging import JSONFormatter
+
+    res = APIClient().get("/health/")
+    assert res.status_code == 200
+    assert res.json() == {"status": "ok", "service": "contractor_service"}
+
+    formatter = JSONFormatter(service_name="contractor_service")
+    record = logging.LogRecord("test", logging.WARNING, __file__, 1, "check log", (), None)
+    parsed = json.loads(formatter.format(record))
+    assert parsed["service"] == "contractor_service"
+    assert parsed["level"] == "WARNING"
+    assert parsed["message"] == "check log"

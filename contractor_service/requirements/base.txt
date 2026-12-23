@@ -1,6 +1,7 @@
 django==5.1
 djangorestframework
 djangorestframework-simplejwt
+django-cors-headers
 python-decouple
 PyMySQL
 mysqlclient
